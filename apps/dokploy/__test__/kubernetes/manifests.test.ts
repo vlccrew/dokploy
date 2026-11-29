@@ -13,6 +13,7 @@ import {
 	ENV_CHECKSUM_ANNOTATION,
 	FILES_CHECKSUM_ANNOTATION,
 	ingressName,
+	NODE_LOST_TOLERATION_SECONDS,
 	staleIngressNames,
 	tlsSecretName,
 	tryApplyPodDisruptionBudget,
@@ -474,6 +475,32 @@ describe("buildDeploymentManifest", () => {
 		).toBeUndefined();
 	});
 
+	test("pods leave a lost node after NODE_LOST_TOLERATION_SECONDS, not 300 s", () => {
+		const { deployment } = buildDeploymentManifest({
+			application: { ...baseApp, replicas: 1 },
+			image: "img:1",
+			namespace: "dokploy-test",
+			deploymentId: TEST_DEPLOYMENT_ID,
+		});
+		expect(deployment.spec?.template.spec?.tolerations).toEqual([
+			{
+				key: "node.kubernetes.io/not-ready",
+				operator: "Exists",
+				effect: "NoExecute",
+				tolerationSeconds: NODE_LOST_TOLERATION_SECONDS,
+			},
+			{
+				key: "node.kubernetes.io/unreachable",
+				operator: "Exists",
+				effect: "NoExecute",
+				tolerationSeconds: NODE_LOST_TOLERATION_SECONDS,
+			},
+		]);
+		// certu-status's paging delay (vlc-gitops status-paging.yaml) is tuned
+		// to this: change both together.
+		expect(NODE_LOST_TOLERATION_SECONDS).toBe(30);
+	});
+
 	test("file mount: ConfigMap created, container volumeMount uses subPath", () => {
 		const fileApp = {
 			...baseApp,
@@ -562,6 +589,8 @@ describe("buildDeploymentManifest", () => {
 		expect(
 			deployment.spec?.template.spec?.topologySpreadConstraints,
 		).toBeUndefined();
+		// The PVC stays attached to a lost node, so the 300 s defaults stand.
+		expect(deployment.spec?.template.spec?.tolerations).toBeUndefined();
 	});
 });
 

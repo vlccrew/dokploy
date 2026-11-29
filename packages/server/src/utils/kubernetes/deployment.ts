@@ -34,6 +34,13 @@ export const PROGRESS_DEADLINE_SECONDS = 300;
 // removal reaches them. Waiting first keeps it serving those last requests.
 export const PRE_STOP_SLEEP_SECONDS = 5;
 
+// How long a pod stays on a node that stopped reporting (NotReady or
+// unreachable) before it's evicted and the Deployment recreates it elsewhere.
+// The default, 300 s, kept a single-replica app down for about 7 minutes when
+// its node hung. The taints land only once the node has already missed its
+// heartbeats for the node monitor's grace period.
+export const NODE_LOST_TOLERATION_SECONDS = 30;
+
 /**
  * Whether the API server takes the native `sleep` preStop action (on by
  * default since Kubernetes 1.30). Older servers drop the field and then reject
@@ -351,6 +358,22 @@ export const buildDeploymentManifest = ({
 					nodeTaintsPolicy: "Honor",
 				},
 			],
+		}),
+		// Leave a lost node after NODE_LOST_TOLERATION_SECONDS. Setting these
+		// keys stops Kubernetes adding its 300 s defaults. Not with an RWO
+		// volume: the disk stays attached to the lost node, so a replacement
+		// elsewhere waits for it either way, and the default lets a node that
+		// comes back keep its pod.
+		...(!hasRwoVolume && {
+			tolerations: [
+				"node.kubernetes.io/not-ready",
+				"node.kubernetes.io/unreachable",
+			].map((key) => ({
+				key,
+				operator: "Exists",
+				effect: "NoExecute",
+				tolerationSeconds: NODE_LOST_TOLERATION_SECONDS,
+			})),
 		}),
 	};
 
